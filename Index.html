@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="hu" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Song Guesser — Zene-felismerő Játék</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        spotify: {
+                            base: '#121212',
+                            elevated: '#181818',
+                            highlight: '#242424',
+                            press: '#2a2a2a',
+                            green: '#1DB954',
+                            greenHover: '#1ed760',
+                            textSub: '#b3b3b3'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #121212;
+            color: #ffffff;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* Egyedi csúszka (Range Slider) stílus */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            background: #3e3e3e;
+            height: 6px;
+            border-radius: 999px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            margin-top: -5px;
+            background-color: #1DB954;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            box-shadow: 0 0 10px rgba(29, 185, 84, 0.5);
+            transition: transform 0.15s ease, background-color 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            background-color: #1ed760;
+        }
+
+        /* Hanghullám animáció lejátszás közben */
+        @keyframes equalizer {
+            0%, 100% { height: 20%; }
+            50% { height: 100%; }
+        }
+        .eq-bar {
+            animation: equalizer 0.6s ease-in-out infinite;
+        }
+        .eq-paused .eq-bar {
+            animation-play-state: paused;
+            height: 20% !important;
+            transition: height 0.2s ease;
+        }
+
+        /* Egyedi görgetősáv */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #121212;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #333333;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555555;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-spotify-green selection:text-black">
+
+    <!-- Felső navigációs sáv -->
+    <header class="w-full border-b border-white/10 bg-spotify-base/90 backdrop-blur-md sticky top-0 z-40">
+        <div class="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between">
+            <div class="flex items-center gap-3 cursor-pointer" onclick="app.returnToLobby()">
+                <div class="w-9 h-9 rounded-full bg-spotify-green flex items-center justify-center shadow-lg shadow-spotify-green/20">
+                    <!-- Zene ikon SVG -->
+                    <svg class="w-5 h-5 text-black" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="font-extrabold text-lg tracking-tight leading-none">Song<span class="text-spotify-green">Guesser</span></h1>
+                    <p class="text-[11px] text-spotify-textSub font-medium">Spotify & Preview Kvíz</p>
+                </div>
+            </div>
+
+            <!-- Aktív játék státusz a fejlécben (csak játék közben látszik) -->
+            <div id="header-stats" class="hidden flex items-center gap-4 text-sm">
+                <div class="bg-spotify-elevated px-3 py-1.5 rounded-full border border-white/5 flex items-center gap-2">
+                    <span class="text-spotify-textSub">Kör:</span>
+                    <span id="header-round" class="font-bold text-white">1 / 5</span>
+                </div>
+                <div class="bg-spotify-elevated px-3 py-1.5 rounded-full border border-white/5 flex items-center gap-2">
+                    <span class="text-spotify-textSub">Pont:</span>
+                    <span id="header-score" class="font-bold text-spotify-green">0</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Fő tartalmi terület -->
+    <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-6 sm:py-10 flex flex-col justify-center">
+
+        <!-- Értesítési sáv (alert() helyett) -->
+        <div id="toast-box" class="hidden mb-6 p-4 rounded-xl border text-sm font-medium flex items-center justify-between transition-all">
+            <span id="toast-message"></span>
+            <button onclick="app.hideToast()" class="ml-4 text-white/70 hover:text-white">&times;</button>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- 1. NÉZET: LOBBY / BEÁLLÍTÁSOK              -->
+        <!-- ========================================== -->
+        <section id="view-lobby" class="space-y-6">
+            <div class="text-center max-w-xl mx-auto mb-8">
+                <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight mb-2">Állítsd be a kihívást!</h2>
+                <p class="text-spotify-textSub text-sm sm:text-base">
+                    Válaszd ki, hány másodpercet hallasz a dalból, mennyi időd van tippelni, és milyen lejátszási listából szóljanak a zenék.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <!-- Kártya 1: Lejátszott részlet hossza -->
+                <div class="bg-spotify-elevated p-5 sm:p-6 rounded-2xl border border-white/5 shadow-xl flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <label for="clip-slider" class="font-bold text-base flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-spotify-green"></span>
+                                Részlet hossza
+                            </label>
+                            <span id="clip-duration-display" class="text-xl font-extrabold text-spotify-green bg-spotify-green/10 px-3 py-0.5 rounded-lg">2.0 mp</span>
+                        </div>
+                        <p class="text-xs text-spotify-textSub mb-5">Ennyi időt hallasz a dalból egy lejátszás során.</p>
+                        
+                        <input id="clip-slider" type="range" min="0.5" max="15" step="0.5" value="2" class="w-full mb-4">
+                    </div>
+
+                    <!-- Gyorsválasztó gombok -->
+                    <div class="grid grid-cols-5 gap-1.5 pt-2">
+                        <button type="button" onclick="app.setClipDuration(0.5)" class="clip-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press transition">0.5s</button>
+                        <button type="button" onclick="app.setClipDuration(1)" class="clip-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press transition">1s</button>
+                        <button type="button" onclick="app.setClipDuration(2)" class="clip-preset py-2 rounded-lg text-xs font-semibold bg-spotify-green text-black transition">2s</button>
+                        <button type="button" onclick="app.setClipDuration(5)" class="clip-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press transition">5s</button>
+                        <button type="button" onclick="app.setClipDuration(10)" class="clip-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press transition">10s</button>
+                    </div>
+                </div>
+
+                <!-- Kártya 2: Tippelésre adott idő -->
+                <div class="bg-spotify-elevated p-5 sm:p-6 rounded-2xl border border-white/5 shadow-xl flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <label for="guess-slider" class="font-bold text-base flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                                Kitalálási idő
+                            </label>
+                            <span id="guess-time-display" class="text-xl font-extrabold text-amber-400 bg-amber-400/10 px-3 py-0.5 rounded-lg">30 mp</span>
+                        </div>
+                        <p class="text-xs text-spotify-textSub mb-5">Ennyi időn belül kell beküldened a helyes választ.</p>
+                        
+                        <input id="guess-slider" type="range" min="10" max="60" step="5" value="30" class="w-full mb-4">
+                    </div>
+
+                    <!-- Gyorsválasztó gombok -->
+                    <div class="grid grid-cols-5 gap-1.5 pt-2">
+                        <button type="button" onclick="app.setGuessTime(10)" class="time-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press transition">10s</button>
+                        <button type="button" onclick="app.setGuessTime(20)" class="time-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press transition">20s</button>
+                        <button type="button" onclick="app.setGuessTime(30)" class="time-preset py-2 rounded-lg text-xs font-semibold bg-amber-400 text-black transition">30s</button>
+                        <button type="button" onclick="app.setGuessTime(45)" class="time-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press transition">45s</button>
+                        <button type="button" onclick="app.setGuessTime(60)" class="time-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press transition">60s</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kártya 3: Zenei forrás kiválasztása -->
+            <div class="bg-spotify-elevated p-5 sm:p-6 rounded-2xl border border-white/5 shadow-xl space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h3 class="font-bold text-base">Zenei forrás kiválasztása</h3>
+                        <p class="text-xs text-spotify-textSub">Válassz előre összeállított listát vagy adj meg saját Spotify lejátszási listát / előadót.</p>
+                    </div>
+                    <!-- Körök száma -->
+                    <div class="flex items-center gap-2 bg-spotify-highlight px-3 py-1.5 rounded-xl">
+                        <span class="text-xs text-spotify-textSub font-medium">Körök:</span>
+                        <select id="rounds-select" class="bg-transparent text-sm font-bold text-white focus:outline-none cursor-pointer">
+                            <option value="5" class="bg-spotify-elevated">5 dal</option>
+                            <option value="8" class="bg-spotify-elevated">8 dal</option>
+                            <option value="10" class="bg-spotify-elevated">10 dal</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Forrás mód választó fülek -->
+                <div class="grid grid-cols-2 gap-2 p-1 bg-spotify-base rounded-xl">
+                    <button type="button" id="tab-presets" onclick="app.switchSourceTab('presets')" class="py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold bg-spotify-highlight text-white transition">
+                        Beépített toplisták (Azonnali)
+                    </button>
+                    <button type="button" id="tab-spotify" onclick="app.switchSourceTab('spotify')" class="py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold text-spotify-textSub hover:text-white transition">
+                        Spotify Link / Egyéni keresés
+                    </button>
+                </div>
+
+                <!-- A) Beépített kategóriák -->
+                <div id="panel-presets" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <button type="button" onclick="app.selectPreset('global_pop', this)" class="preset-card text-left p-4 rounded-xl bg-spotify-highlight border-2 border-spotify-green transition hover:bg-spotify-press">
+                        <div class="text-lg mb-1">🔥</div>
+                        <div class="font-bold text-sm">Nemzetközi Top Slágerek</div>
+                        <div class="text-[11px] text-spotify-textSub mt-0.5">The Weeknd, Dua Lipa, Taylor Swift...</div>
+                    </button>
+                    <button type="button" onclick="app.selectPreset('hungarian_hits', this)" class="preset-card text-left p-4 rounded-xl bg-spotify-highlight border-2 border-transparent transition hover:bg-spotify-press">
+                        <div class="text-lg mb-1">🇭🇺</div>
+                        <div class="font-bold text-sm">Magyar Kedvencek</div>
+                        <div class="text-[11px] text-spotify-textSub mt-0.5">Azahriah, Carson Coma, Valmar, Halott Pénz...</div>
+                    </button>
+                    <button type="button" onclick="app.selectPreset('throwback_2010s', this)" class="preset-card text-left p-4 rounded-xl bg-spotify-highlight border-2 border-transparent transition hover:bg-spotify-press">
+                        <div class="text-lg mb-1">💿</div>
+                        <div class="font-bold text-sm">2010-es Évek Klasszikusai</div>
+                        <div class="text-[11px] text-spotify-textSub mt-0.5">Avicii, Rihanna, Bruno Mars, Calvin Harris...</div>
+                    </button>
+                    <button type="button" onclick="app.selectPreset('rock_legends', this)" class="preset-card text-left p-4 rounded-xl bg-spotify-highlight border-2 border-transparent transition hover:bg-spotify-press">
+                        <div class="text-lg mb-1">🎸</div>
+                        <div class="font-bold text-sm">Rock & Pop Legendák</div>
+                        <div class="text-[11px] text-spotify-textSub mt-0.5">Queen, Linkin Park, Coldplay, Nirvana...</div>
+                    </button>
+                </div>
+
+                <!-- B) Spotify Playlist / Egyéni forrás -->
+                <div id="panel-spotify" class="hidden space-y-4 bg-spotify-base/60 p-4 rounded-xl border border-white/5">
+                    <div>
+                        <label class="block text-xs font-bold text-spotify-textSub uppercase tracking-wider mb-1.5">
+                            1. Spotify Lejátszási Lista URL vagy Keresési kulcsszó
+                        </label>
+                        <input id="spotify-input" type="text" placeholder="Pl. https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M vagy 'Daft Punk'" 
+                               class="w-full bg-spotify-highlight border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-white/30 focus:outline-none focus:border-spotify-green">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-spotify-textSub uppercase tracking-wider mb-1.5">
+                                2. Spotify Access Token (Opcionális)
+                            </label>
+                            <input id="spotify-token" type="password" placeholder="BQA... (Ha saját privát/nyilvános Spotify listát olvasnál be)" 
+                                   class="w-full bg-spotify-highlight border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white placeholder-white/30 focus:outline-none focus:border-spotify-green">
+                        </div>
+                        <div class="bg-spotify-elevated p-3 rounded-xl border border-white/5 text-[11px] text-spotify-textSub flex items-center">
+                            <span>
+                                <strong class="text-white">Hogyan működik?</strong> Ha megadsz egy Spotify Playlist URL-t + Access Tokent, a rendszer lekéri a Spotify-ról a dalokat, majd automatikusan párosítja őket lejátszható hangmintákkal. Token nélkül előadó/stílus név alapján is kereshetsz!
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Extra beállítás: Részlet kezdőpontja -->
+                <div class="flex items-center justify-between pt-2 border-t border-white/5">
+                    <div>
+                        <span class="text-sm font-semibold">Véletlenszerű kezdőpont a mintán belül</span>
+                        <p class="text-xs text-spotify-textSub">Ha bekapcsolod, nem mindig a 30 mp-es előnézet legelső másodpercétől indul.</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="random-offset-toggle" class="sr-only peer" checked>
+                        <div class="w-11 h-6 bg-spotify-highlight peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-spotify-green"></div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Indítás gomb -->
+            <div class="pt-2">
+                <button id="start-game-btn" onclick="app.startGame()" class="w-full py-4 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black font-extrabold text-base sm:text-lg tracking-wide shadow-xl shadow-spotify-green/20 transition transform active:scale-[0.99] flex items-center justify-center gap-3">
+                    <span>JÁTÉK INDÍTÁSA</span>
+                    <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                </button>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 2. NÉZET: JÁTÉKMENET (GAMEPLAY)            -->
+        <!-- ========================================== -->
+        <section id="view-game" class="hidden space-y-6 max-w-2xl mx-auto w-full">
+            
+            <!-- Tippelési idő visszaszámláló sáv -->
+            <div class="bg-spotify-elevated p-4 rounded-2xl border border-white/5 shadow-lg">
+                <div class="flex items-center justify-between text-xs font-bold mb-2">
+                    <span class="text-spotify-textSub uppercase tracking-wider">Hátralévő tippelési idő</span>
+                    <span id="guess-countdown-text" class="text-base font-extrabold text-amber-400">30.0 mp</span>
+                </div>
+                <div class="w-full h-2.5 bg-spotify-base rounded-full overflow-hidden">
+                    <div id="guess-countdown-bar" class="h-full bg-amber-400 transition-all duration-100 ease-linear" style="width: 100%"></div>
+                </div>
+            </div>
+
+            <!-- Központi Lejátszó Kártya -->
+            <div class="bg-spotify-elevated p-6 sm:p-8 rounded-3xl border border-white/5 shadow-2xl text-center space-y-6 relative overflow-hidden">
+                <!-- Rejtett borítókép sziluett -->
+                <div class="w-32 h-32 sm:w-40 sm:h-40 mx-auto rounded-2xl bg-gradient-to-br from-spotify-highlight to-spotify-base border border-white/10 flex flex-col items-center justify-center shadow-inner relative">
+                    <div id="visualizer-bars" class="eq-paused flex items-end justify-center gap-1.5 h-12">
+                        <span class="eq-bar w-1.5 bg-spotify-green rounded-full" style="animation-delay: 0.0s"></span>
+                        <span class="eq-bar w-1.5 bg-spotify-green rounded-full" style="animation-delay: 0.2s"></span>
+                        <span class="eq-bar w-1.5 bg-spotify-green rounded-full" style="animation-delay: 0.4s"></span>
+                        <span class="eq-bar w-1.5 bg-spotify-green rounded-full" style="animation-delay: 0.1s"></span>
+                        <span class="eq-bar w-1.5 bg-spotify-green rounded-full" style="animation-delay: 0.3s"></span>
+                    </div>
+                    <span class="text-[11px] font-semibold text-spotify-textSub mt-3 uppercase tracking-widest">Rejtett dal</span>
+                </div>
+
+                <!-- Lejátszott részlet folyamatjelzője -->
+                <div class="space-y-2 max-w-md mx-auto">
+                    <div class="flex justify-between text-xs font-semibold text-spotify-textSub">
+                        <span id="clip-current-time">0.0 mp</span>
+                        <span id="clip-max-time" class="text-spotify-green">Részlet: 2.0 mp</span>
+                    </div>
+                    <div class="w-full h-3 bg-spotify-base rounded-full overflow-hidden p-0.5 border border-white/5">
+                        <div id="clip-progress-bar" class="h-full bg-spotify-green rounded-full transition-none" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <!-- Lejátszás / Újrahallgatás gomb -->
+                <div class="flex flex-col items-center gap-2">
+                    <button id="play-clip-btn" onclick="app.playClip()" class="w-16 h-16 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black flex items-center justify-center shadow-lg shadow-spotify-green/30 transition transform hover:scale-105 active:scale-95">
+                        <svg id="play-icon" class="w-8 h-8 ml-1" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    </button>
+                    <span class="text-xs text-spotify-textSub">Kattints vagy nyomj <kbd class="px-1.5 py-0.5 bg-spotify-highlight rounded text-white font-mono text-[10px]">Space</kbd> billentyűt az újrahallgatáshoz</span>
+                </div>
+            </div>
+
+            <!-- Tippelő és Autocomplete kereső -->
+            <div class="relative space-y-3">
+                <div class="relative">
+                    <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                        <svg class="w-5 h-5 text-spotify-textSub" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                        </svg>
+                    </div>
+                    <input id="guess-input" type="text" autocomplete="off" placeholder="Írd be a dal címét vagy az előadót..." 
+                           class="w-full bg-spotify-elevated border-2 border-white/10 focus:border-spotify-green rounded-2xl pl-12 pr-4 py-4 text-base text-white placeholder-spotify-textSub focus:outline-none shadow-xl transition">
+                </div>
+
+                <!-- Autocomplete legördülő lista -->
+                <div id="autocomplete-list" class="hidden absolute z-30 w-full bg-spotify-highlight border border-white/10 rounded-2xl shadow-2xl max-h-64 overflow-y-auto divide-y divide-white/5">
+                    <!-- Dinamikus találatok ide kerülnek -->
+                </div>
+
+                <!-- Akció gombok: Tipp beküldése / Kihagyás -->
+                <div class="flex gap-3 pt-1">
+                    <button type="button" onclick="app.skipRound()" class="flex-1 py-3.5 rounded-xl bg-spotify-elevated hover:bg-spotify-highlight border border-white/10 text-spotify-textSub hover:text-white font-bold text-sm transition">
+                        Passz / Feladom
+                    </button>
+                    <button type="button" onclick="app.submitManualGuess()" class="flex-[2] py-3.5 rounded-xl bg-white hover:bg-gray-200 text-black font-extrabold text-sm transition">
+                        Tipp beküldése
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 3. NÉZET: KÖR EREDMÉNYE (FEEDBACK OVERLAY)  -->
+        <!-- ========================================== -->
+        <section id="view-round-result" class="hidden max-w-lg mx-auto w-full">
+            <div class="bg-spotify-elevated p-6 sm:p-8 rounded-3xl border border-white/10 shadow-2xl text-center space-y-6">
+                <!-- Státusz jelvény -->
+                <div id="result-badge" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-extrabold">
+                    <!-- Dinamikus -->
+                </div>
+
+                <!-- Album borító és dal adatok -->
+                <div class="space-y-3">
+                    <img id="result-cover" src="" alt="Album borító" class="w-40 h-40 sm:w-48 sm:h-48 mx-auto rounded-2xl object-cover shadow-2xl border border-white/10">
+                    <div>
+                        <h3 id="result-title" class="text-xl sm:text-2xl font-extrabold text-white">Dal címe</h3>
+                        <p id="result-artist" class="text-spotify-textSub font-medium text-sm sm:text-base">Előadó neve</p>
+                    </div>
+                </div>
+
+                <!-- Pontszám és teljes előnézet lejátszó -->
+                <div class="bg-spotify-base/80 p-4 rounded-2xl border border-white/5 flex items-center justify-between">
+                    <div class="text-left">
+                        <div class="text-xs text-spotify-textSub">Szerzett pont</div>
+                        <div id="result-points" class="text-xl font-extrabold text-spotify-green">+0 pont</div>
+                    </div>
+                    <button id="result-preview-btn" onclick="app.toggleFullPreview()" class="px-4 py-2 rounded-full bg-spotify-highlight hover:bg-spotify-press text-xs font-bold flex items-center gap-2 transition">
+                        <span id="result-preview-label">Teljes minta hallgatása</span>
+                    </button>
+                </div>
+
+                <button id="next-round-btn" onclick="app.nextRound()" class="w-full py-4 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black font-extrabold text-base shadow-lg shadow-spotify-green/20 transition">
+                    Következő dal &rarr;
+                </button>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- 4. NÉZET: VÉGEREDMÉNY / ÖSSZESÍTÉS          -->
+        <!-- ========================================== -->
+        <section id="view-summary" class="hidden max-w-2xl mx-auto w-full space-y-6">
+            <div class="bg-spotify-elevated p-6 sm:p-8 rounded-3xl border border-white/10 shadow-2xl text-center space-y-4">
+                <div class="text-4xl">🏆</div>
+                <h2 class="text-2xl sm:text-3xl font-extrabold">Játék vége!</h2>
+                <p class="text-spotify-textSub text-sm">Íme az összesített teljesítményed:</p>
+                
+                <div class="grid grid-cols-3 gap-3 pt-2">
+                    <div class="bg-spotify-base p-4 rounded-2xl border border-white/5">
+                        <div class="text-xs text-spotify-textSub">Összpontszám</div>
+                        <div id="summary-total-score" class="text-2xl font-extrabold text-spotify-green mt-1">0</div>
+                    </div>
+                    <div class="bg-spotify-base p-4 rounded-2xl border border-white/5">
+                        <div class="text-xs text-spotify-textSub">Eltalált dalok</div>
+                        <div id="summary-correct-count" class="text-2xl font-extrabold text-white mt-1">0 / 5</div>
+                    </div>
+                    <div class="bg-spotify-base p-4 rounded-2xl border border-white/5">
+                        <div class="text-xs text-spotify-textSub">Részlet hossza</div>
+                        <div id="summary-clip-len" class="text-2xl font-extrabold text-amber-400 mt-1">2.0s</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Körök listája -->
+            <div class="bg-spotify-elevated p-5 rounded-3xl border border-white/5 space-y-3">
+                <h3 class="font-bold text-sm text-spotify-textSub uppercase tracking-wider px-2">Körök részletezése</h3>
+                <div id="summary-history-list" class="space-y-2.5">
+                    <!-- Dinamikus lista -->
+                </div>
+            </div>
+
+            <button onclick="app.returnToLobby()" class="w-full py-4 rounded-full bg-spotify-green hover:bg-spotify-greenHover text-black font-extrabold text-base shadow-xl shadow-spotify-green/20 transition">
+                Új játék indítása
+            </button>
+        </section>
+
+    </main>
+
+    <!-- Lábléc -->
+    <footer class="w-full border-t border-white/5 py-4 text-center text-xs text-spotify-textSub">
+        Song Guesser Prototípus &bull; Hangminták: iTunes Search & Spotify Metadata API támogatással
+    </footer>
+
+    <!-- Rejtett HTML5 Audio elem -->
+    <audio id="audio-player" preload="auto"></audio>
+
+    <script>
+        /**
+         * Song Guesser Webalkalmazás Logika
+         * Kezeli a beállításokat, a zenei források betöltését (iTunes Search API / Spotify Playlist),
+         * a pontos ezredmásodperces részlet-lejátszást, a tippelési időzítőt és az élő keresőt.
+         */
+        const app = {
+            // Beállítások alapértékei
+            settings: {
+                clipDuration: 2.0,     // másodperc
+                guessTimeLimit: 30,    // másodperc
+                roundsCount: 5,
+                sourceMode: 'presets', // 'presets' vagy 'spotify'
+                selectedPreset: 'global_pop',
+                randomOffset: true
+            },
+
+            // Előre definiált keresési listák az azonnali játékhoz
+            presets: {
+                global_pop: [
+                    "The Weeknd Blinding Lights", "Dua Lipa Levitating", "Harry Styles As It Was",
+                    "Taylor Swift Anti-Hero", "Miley Cyrus Flowers", "Ed Sheeran Shape of You",
+                    "Billie Eilish bad guy", "Post Malone Circles", "Bruno Mars Uptown Funk",
+                    "Justin Bieber Stay", "Ariana Grande 7 rings", "Shawn Mendes Senorita",
+                    "Olivia Rodrigo drivers license", "Coldplay Viva La Vida", "Imagine Dragons Believer"
+                ],
+                hungarian_hits: [
+                    "Azahriah Introvertált dal", "Azahriah Four Moods", "Carson Coma Kék Hullám Kemping",
+                    "Valmar Úristen", "Halott Pénz Darabokra törted a szívem", "Wellhello Apuveddmeg",
+                    "Majka Belehalok", "Bagossy Brothers Company Olyan Ő", "Follow The Flow Nem tudja senki",
+                    "Dzsúdló Lej", "Krúbi Nehézlábérzés", "Pogány Induló Gettó Csirke",
+                    "ByeAlex Kedvesem", "Rúzsa Magdi Április", "T. Danny Megmondtam"
+                ],
+                throwback_2010s: [
+                    "Avicii Wake Me Up", "Calvin Harris Summer", "Rihanna We Found Love",
+                    "Katy Perry Firework", "Maroon 5 Sugar", "OneRepublic Counting Stars",
+                    "Gotye Somebody That I Used To Know", "Daft Punk Get Lucky", "Pitbull Timber",
+                    "Sia Chandelier", "Adele Rolling in the Deep", "David Guetta Titanium",
+                    "LMFAO Party Rock Anthem", "Pharrell Williams Happy", "Carly Rae Jepsen Call Me Maybe"
+                ],
+                rock_legends: [
+                    "Queen Bohemian Rhapsody", "Linkin Park In the End", "Nirvana Smells Like Teen Spirit",
+                    "AC/DC Highway to Hell", "Red Hot Chili Peppers Californication", "Bon Jovi Livin On A Prayer",
+                    "Guns N Roses Sweet Child O Mine", "Metallica Enter Sandman", "Green Day Boulevard of Broken Dreams",
+                    "Foo Fighters Everlong", "Arctic Monkeys Do I Wanna Know", "The Killers Mr Brightside",
+                    "Oasis Wonderwall", "System Of A Down Chop Suey", "Muse Supermassive Black Hole"
+                ]
+            },
+
+            // Játékállapot
+            state: {
+                tracks: [],            // Betöltött játszható dalok tömbje
+                searchPool: [],        // Autocomplete keresőhöz használt lista
+                currentRoundIndex: 0,
+                score: 0,
+                history: [],
+                clipOffset: 0,         // Hol kezdődik a részlet a 30 mp-es mintán belül
+                isPlayingClip: false,
+                isPlayingFullPreview: false,
+                roundActive: false,
+                guessTimeRemaining: 30,
+                selectedTrackGuess: null
+            },
+
+            // Időzítők referenciái
+            timers: {
+                clipTimeout: null,
+                clipProgressInterval: null,
+                guessInterval: null,
+                searchDebounce: null
+            },
+
+            audio: null,
+
+            /**
+             * Alkalmazás inicializálása oldalbetöltéskor
+             */
+            init() {
+                this.audio = document.getElementById('audio-player');
+
+                // Csúszkák eseménykezelői
+                document.getElementById('clip-slider').addEventListener('input', (e) => {
+                    this.setClipDuration(parseFloat(e.target.value));
+                });
+
+                document.getElementById('guess-slider').addEventListener('input', (e) => {
+                    this.setGuessTime(parseInt(e.target.value, 10));
+                });
+
+                document.getElementById('rounds-select').addEventListener('change', (e) => {
+                    this.settings.roundsCount = parseInt(e.target.value, 10);
+                });
+
+                document.getElementById('random-offset-toggle').addEventListener('change', (e) => {
+                    this.settings.randomOffset = e.target.checked;
+                });
+
+                // Keresőmező élő autocomplete eseménykezelője
+                const guessInput = document.getElementById('guess-input');
+                guessInput.addEventListener('input', (e) => {
+                    this.state.selectedTrackGuess = null;
+                    clearTimeout(this.timers.searchDebounce);
+                    const query = e.target.value.trim();
+                    if (query.length < 2) {
+                        this.hideAutocomplete();
+                        return;
+                    }
+                    this.timers.searchDebounce = setTimeout(() => {
+                        this.performAutocompleteSearch(query);
+                    }, 250);
+                });
+
+                // Space billentyűvel lejátszás játék közben (ha nem a szövegmezőbe írunk)
+                document.addEventListener('keydown', (e) => {
+                    if (e.code === 'Space' && this.state.roundActive && document.activeElement !== guessInput) {
+                        e.preventDefault();
+                        this.playClip();
+                    }
+                });
+
+                // Kattintás a keresőn kívül bezárja a legördülő listát
+                document.addEventListener('click', (e) => {
+                    if (!e.target.closest('#guess-input') && !e.target.closest('#autocomplete-list')) {
+                        this.hideAutocomplete();
+                    }
+                });
+            },
+
+            /**
+             * Lejátszott részlet hosszának beállítása
+             */
+            setClipDuration(val) {
+                this.settings.clipDuration = val;
+                document.getElementById('clip-slider').value = val;
+                document.getElementById('clip-duration-display').textContent = `${val.toFixed(1)} mp`;
+
+                document.querySelectorAll('.clip-preset').forEach(btn => {
+                    const btnVal = parseFloat(btn.textContent);
+                    if (btnVal === val) {
+                        btn.className = 'clip-preset py-2 rounded-lg text-xs font-semibold bg-spotify-green text-black transition';
+                    } else {
+                        btn.className = 'clip-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press text-white transition';
+                    }
+                });
+            },
+
+            /**
+             * Kitalálási idő beállítása
+             */
+            setGuessTime(val) {
+                this.settings.guessTimeLimit = val;
+                document.getElementById('guess-slider').value = val;
+                document.getElementById('guess-time-display').textContent = `${val} mp`;
+
+                document.querySelectorAll('.time-preset').forEach(btn => {
+                    const btnVal = parseInt(btn.textContent, 10);
+                    if (btnVal === val) {
+                        btn.className = 'time-preset py-2 rounded-lg text-xs font-semibold bg-amber-400 text-black transition';
+                    } else {
+                        btn.className = 'time-preset py-2 rounded-lg text-xs font-semibold bg-spotify-highlight hover:bg-spotify-press text-white transition';
+                    }
+                });
+            },
+
+            /**
+             * Forrás fülek közötti váltás (Beépített vs Spotify)
+             */
+            switchSourceTab(mode) {
+                this.settings.sourceMode = mode;
+                const tabPresets = document.getElementById('tab-presets');
+                const tabSpotify = document.getElementById('tab-spotify');
+                const panelPresets = document.getElementById('panel-presets');
+                const panelSpotify = document.getElementById('panel-spotify');
+
+                if (mode === 'presets') {
+                    tabPresets.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold bg-spotify-highlight text-white transition';
+                    tabSpotify.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold text-spotify-textSub hover:text-white transition';
+                    panelPresets.classList.remove('hidden');
+                    panelSpotify.classList.add('hidden');
+                } else {
+                    tabSpotify.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold bg-spotify-highlight text-white transition';
+                    tabPresets.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold text-spotify-textSub hover:text-white transition';
+                    panelSpotify.classList.remove('hidden');
+                    panelPresets.classList.add('hidden');
+                }
+            },
+
+            /**
+             * Előre összeállított toplista kiválasztása
+             */
+            selectPreset(presetKey, element) {
+                this.settings.selectedPreset = presetKey;
+                document.querySelectorAll('.preset-card').forEach(card => {
+                    card.classList.remove('border-spotify-green');
+                    card.classList.add('border-transparent');
+                });
+                element.classList.remove('border-transparent');
+                element.classList.add('border-spotify-green');
+            },
+
+            /**
+             * Játék indítása: dalok betöltése és első kör előkészítése
+             */
+            async startGame() {
+                this.hideToast();
+                const startBtn = document.getElementById('start-game-btn');
+                const originalBtnHtml = startBtn.innerHTML;
+                startBtn.disabled = true;
+                startBtn.innerHTML = `<span class="animate-pulse">Dalok betöltése a forrásból...</span>`;
+
+                try {
+                    let loadedTracks = [];
+
+                    if (this.settings.sourceMode === 'presets') {
+                        const queries = [...this.presets[this.settings.selectedPreset]];
+                        // Véletlenszerű sorrend
+                        this.shuffleArray(queries);
+                        const needed = this.settings.roundsCount;
+
+                        // Dalok lekérése amíg megvan a kívánt körszám
+                        for (let i = 0; i < queries.length && loadedTracks.length < needed; i++) {
+                            const track = await this.fetchTrackPreview(queries[i]);
+                            if (track && !loadedTracks.some(t => t.id === track.id)) {
+                                loadedTracks.push(track);
+                            }
+                        }
+                    } else {
+                        // Spotify Playlist URL vagy egyéni keresés
+                        const rawInput = document.getElementById('spotify-input').value.trim();
+                        const token = document.getElementById('spotify-token').value.trim();
+
+                        if (!rawInput) {
+                            throw new Error("Kérlek adj meg egy Spotify lejátszási lista linket vagy előadó/stílus nevet!");
+                        }
+
+                        const playlistId = this.extractSpotifyPlaylistId(rawInput);
+
+                        if (playlistId && token) {
+                            // Valódi Spotify Playlist lekérése Access Tokennel
+                            const spotifyQueries = await this.fetchSpotifyPlaylistTracks(playlistId, token);
+                            this.shuffleArray(spotifyQueries);
+                            for (let i = 0; i < spotifyQueries.length && loadedTracks.length < this.settings.roundsCount; i++) {
+                                const track = await this.fetchTrackPreview(spotifyQueries[i]);
+                                if (track && !loadedTracks.some(t => t.id === track.id)) {
+                                    loadedTracks.push(track);
+                                }
+                            }
+                        } else if (playlistId && !token) {
+                            throw new Error("Spotify Playlist linkhez add meg a Spotify Access Tokent is, vagy írj be előadó/stílus nevet a kereséshez!");
+                        } else {
+                            // Keresési kulcsszó alapján töltünk be dalokat (pl. "Daft Punk" vagy "80s hits")
+                            loadedTracks = await this.fetchMultipleTracksBySearch(rawInput, this.settings.roundsCount);
+                        }
+                    }
+
+                    if (loadedTracks.length === 0) {
+                        throw new Error("Nem sikerült lejátszható hangmintát találni ehhez a forráshoz. Próbálj másik listát vagy keresést!");
+                    }
+
+                    // Állapot alaphelyzetbe állítása
+                    this.state.tracks = loadedTracks;
+                    this.state.searchPool = [...loadedTracks];
+                    this.state.currentRoundIndex = 0;
+                    this.state.score = 0;
+                    this.state.history = [];
+
+                    // Nézet váltás játékra
+                    this.switchView('view-game');
+                    document.getElementById('header-stats').classList.remove('hidden');
+                    this.startRound();
+
+                } catch (err) {
+                    this.showToast(err.message || "Hiba történt a dalok betöltésekor.", "error");
+                } finally {
+                    startBtn.disabled = false;
+                    startBtn.innerHTML = originalBtnHtml;
+                }
+            },
+
+            /**
+             * Spotify Playlist ID kinyerése URL-ből
+             */
+            extractSpotifyPlaylistId(input) {
+                const match = input.match(/playlist\/([a-zA-Z0-9]+)/);
+                return match ? match[1] : null;
+            },
+
+            /**
+             * Spotify API-ból dalcímek és előadók lekérése Access Token segítségével
+             */
+            async fetchSpotifyPlaylistTracks(playlistId, token) {
+                const res = await fetch(`https://api.spotify.com/v1/playlists/${playlistId}/tracks?limit=50`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (!res.ok) {
+                    throw new Error("Nem sikerült elérni a Spotify listát. Ellenőrizd, hogy érvényes-e az Access Token!");
+                }
+                const data = await res.json();
+                return data.items
+                    .filter(item => item.track && item.track.name)
+                    .map(item => `${item.track.artists[0]?.name || ''} ${item.track.name}`);
+            },
+
+            /**
+             * Egyetlen dal 30 másodperces hangmintájának lekérése (iTunes Search API)
+             */
+            async fetchTrackPreview(query) {
+                try {
+                    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=3`;
+                    const response = await fetch(url);
+                    const data = await response.json();
+                    if (data.results && data.results.length > 0) {
+                        const valid = data.results.find(item => item.previewUrl);
+                        if (valid) {
+                            return {
+                                id: valid.trackId,
+                                title: valid.trackName,
+                                artist: valid.artistName,
+                                cover: valid.artworkUrl100.replace('100x100bb', '400x400bb'),
+                                previewUrl: valid.previewUrl
+                            };
+                        }
+                    }
+                    return null;
+                } catch (e) {
+                    return null;
+                }
+            },
+
+            /**
+             * Több dal lekérése egyetlen előadóra/kulcsszóra
+             */
+            async fetchMultipleTracksBySearch(query, count) {
+                const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=30`;
+                const response = await fetch(url);
+                const data = await response.json();
+                const valid = (data.results || [])
+                    .filter(item => item.previewUrl)
+                    .map(item => ({
+                        id: item.trackId,
+                        title: item.trackName,
+                        artist: item.artistName,
+                        cover: item.artworkUrl100.replace('100x100bb', '400x400bb'),
+                        previewUrl: item.previewUrl
+                    }));
+                this.shuffleArray(valid);
+                return valid.slice(0, count);
+            },
+
+            /**
+             * Új kör elindítása
+             */
+            startRound() {
+                this.stopAllAudioAndTimers();
+                const currentTrack = this.state.tracks[this.state.currentRoundIndex];
+                
+                // Fejléc frissítése
+                document.getElementById('header-round').textContent = `${this.state.currentRoundIndex + 1} / ${this.state.tracks.length}`;
+                document.getElementById('header-score').textContent = this.state.score;
+
+                // UI alaphelyzetbe állítása
+                document.getElementById('guess-input').value = '';
+                this.state.selectedTrackGuess = null;
+                this.hideAutocomplete();
+
+                document.getElementById('clip-current-time').textContent = '0.0 mp';
+                document.getElementById('clip-max-time').textContent = `Részlet: ${this.settings.clipDuration.toFixed(1)} mp`;
+                document.getElementById('clip-progress-bar').style.width = '0%';
+
+                // Kezdőpont kiszámítása a 30 másodperces mintán belül
+                if (this.settings.randomOffset) {
+                    const maxStart = Math.max(0, 28 - this.settings.clipDuration);
+                    this.state.clipOffset = Math.floor(Math.random() * maxStart);
+                } else {
+                    this.state.clipOffset = 0;
+                }
+
+                // Audio betöltése
+                this.audio.src = currentTrack.previewUrl;
+                this.audio.currentTime = this.state.clipOffset;
+
+                // Tippelési visszaszámláló indítása
+                this.state.roundActive = true;
+                this.state.guessTimeRemaining = this.settings.guessTimeLimit;
+                this.startGuessCountdown();
+
+                // Részlet automatikus lejátszása a kör elején
+                setTimeout(() => {
+                    if (this.state.roundActive) {
+                        this.playClip();
+                    }
+                }, 300);
+            },
+
+            /**
+             * A beállított hosszúságú részlet lejátszása
+             */
+            playClip() {
+                if (!this.state.roundActive) return;
+
+                // Előző lejátszás időzítőinek törlése
+                clearTimeout(this.timers.clipTimeout);
+                clearInterval(this.timers.clipProgressInterval);
+
+                this.audio.pause();
+                this.audio.currentTime = this.state.clipOffset;
+
+                const durationMs = this.settings.clipDuration * 1000;
+                const startTime = performance.now();
+
+                this.audio.play().then(() => {
+                    this.state.isPlayingClip = true;
+                    document.getElementById('visualizer-bars').classList.remove('eq-paused');
+
+                    // Folyamatjelző frissítése 30ms-onként
+                    this.timers.clipProgressInterval = setInterval(() => {
+                        const elapsed = performance.now() - startTime;
+                        const pct = Math.min(100, (elapsed / durationMs) * 100);
+                        const sec = Math.min(this.settings.clipDuration, elapsed / 1000);
+                        
+                        document.getElementById('clip-progress-bar').style.width = `${pct}%`;
+                        document.getElementById('clip-current-time').textContent = `${sec.toFixed(1)} mp`;
+                    }, 30);
+
+                    // Pontos megállítás a beállított idő elteltével
+                    this.timers.clipTimeout = setTimeout(() => {
+                        this.stopClipPlayback();
+                    }, durationMs);
+
+                }).catch(() => {
+                    this.showToast("Kattints a lejátszás gombra a hang elindításához!", "info");
+                });
+            },
+
+            /**
+             * Részlet lejátszásának megállítása
+             */
+            stopClipPlayback() {
+                clearTimeout(this.timers.clipTimeout);
+                clearInterval(this.timers.clipProgressInterval);
+                this.audio.pause();
+                this.audio.currentTime = this.state.clipOffset;
+                this.state.isPlayingClip = false;
+                document.getElementById('visualizer-bars').classList.add('eq-paused');
+                document.getElementById('clip-progress-bar').style.width = '100%';
+                document.getElementById('clip-current-time').textContent = `${this.settings.clipDuration.toFixed(1)} mp`;
+            },
+
+            /**
+             * Tippelési visszaszámláló kezelése
+             */
+            startGuessCountdown() {
+                const totalTime = this.settings.guessTimeLimit;
+                const startTimestamp = performance.now();
+                const barEl = document.getElementById('guess-countdown-bar');
+                const textEl = document.getElementById('guess-countdown-text');
+
+                this.timers.guessInterval = setInterval(() => {
+                    const elapsedSec = (performance.now() - startTimestamp) / 1000;
+                    const remaining = Math.max(0, totalTime - elapsedSec);
+                    this.state.guessTimeRemaining = remaining;
+
+                    const pct = (remaining / totalTime) * 100;
+                    barEl.style.width = `${pct}%`;
+                    textEl.textContent = `${remaining.toFixed(1)} mp`;
+
+                    // Színváltás ha kevés az idő
+                    if (remaining <= 5) {
+                        barEl.className = 'h-full bg-red-500 transition-all duration-100 ease-linear';
+                        textEl.className = 'text-base font-extrabold text-red-500';
+                    } else {
+                        barEl.className = 'h-full bg-amber-400 transition-all duration-100 ease-linear';
+                        textEl.className = 'text-base font-extrabold text-amber-400';
+                    }
+
+                    if (remaining <= 0) {
+                        this.finishRound(false, 'timeout');
+                    }
+                }, 100);
+            },
+
+            /**
+             * Élő autocomplete keresés a tippelő mezőhöz
+             */
+            async performAutocompleteSearch(query) {
+                const listEl = document.getElementById('autocomplete-list');
+                const qLower = query.toLowerCase();
+
+                // 1. Először a már betöltött dalok között keresünk azonnal
+                const localMatches = this.state.searchPool.filter(t => 
+                    t.title.toLowerCase().includes(qLower) || t.artist.toLowerCase().includes(qLower)
+                );
+
+                this.renderAutocompleteItems(localMatches);
+
+                // 2. Külső iTunes Search lekérdezés, hogy bármilyen dalt megtaláljon a játékos
+                try {
+                    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=6`;
+                    const res = await fetch(url);
+                    const data = await res.json();
+                    const remoteTracks = (data.results || []).map(item => ({
+                        id: item.trackId,
+                        title: item.trackName,
+                        artist: item.artistName,
+                        cover: item.artworkUrl100
+                    }));
+
+                    // Összefésülés duplikáció nélkül
+                    const combined = [...localMatches];
+                    remoteTracks.forEach(rt => {
+                        if (!combined.some(c => c.title.toLowerCase() === rt.title.toLowerCase() && c.artist.toLowerCase() === rt.artist.toLowerCase())) {
+                            combined.push(rt);
+                        }
+                    });
+
+                    this.renderAutocompleteItems(combined.slice(0, 7));
+                } catch (e) {
+                    // Hálózati hiba esetén maradnak a helyi találatok
+                }
+            },
+
+            /**
+             * Autocomplete lista kirajzolása
+             */
+            renderAutocompleteItems(items) {
+                const listEl = document.getElementById('autocomplete-list');
+                if (!items || items.length === 0) {
+                    listEl.classList.add('hidden');
+                    return;
+                }
+
+                listEl.innerHTML = items.map((item, idx) => `
+                    <button type="button" onclick='app.selectAutocompleteTrack(${JSON.stringify(item).replace(/'/g, "&#39;")})' 
+                            class="w-full text-left px-4 py-3 hover:bg-spotify-press flex items-center gap-3 transition">
+                        <img src="${item.cover}" alt="" class="w-9 h-9 rounded object-cover bg-spotify-base">
+                        <div class="truncate">
+                            <div class="text-sm font-bold text-white truncate">${this.escapeHtml(item.title)}</div>
+                            <div class="text-xs text-spotify-textSub truncate">${this.escapeHtml(item.artist)}</div>
+                        </div>
+                    </button>
+                `).join('');
+
+                listEl.classList.remove('hidden');
+            },
+
+            hideAutocomplete() {
+                document.getElementById('autocomplete-list').classList.add('hidden');
+            },
+
+            /**
+             * Dal kiválasztása az autocomplete listából és azonnali ellenőrzés
+             */
+            selectAutocompleteTrack(track) {
+                document.getElementById('guess-input').value = `${track.artist} - ${track.title}`;
+                this.state.selectedTrackGuess = track;
+                this.hideAutocomplete();
+                this.checkGuess(track.title, track.artist);
+            },
+
+            /**
+             * Kézi tipp beküldése gombbal
+             */
+            submitManualGuess() {
+                if (this.state.selectedTrackGuess) {
+                    this.checkGuess(this.state.selectedTrackGuess.title, this.state.selectedTrackGuess.artist);
+                    return;
+                }
+                const rawText = document.getElementById('guess-input').value.trim();
+                if (!rawText) {
+                    this.showToast("Írj be egy dalcímet vagy válassz a listából!", "info");
+                    return;
+                }
+                this.checkGuess(rawText, rawText);
+            },
+
+            /**
+             * Tipp helyességének ellenőrzése (rugalmas szöveg-összehasonlítással)
+             */
+            checkGuess(guessedTitle, guessedArtist) {
+                if (!this.state.roundActive) return;
+
+                const target = this.state.tracks[this.state.currentRoundIndex];
+                const cleanTargetTitle = this.normalizeString(target.title);
+                const cleanGuessTitle = this.normalizeString(guessedTitle);
+
+                // Akkor helyes, ha a dal címe megegyezik (pl. zárójeles "feat." részek nélkül is)
+                const isMatch = cleanTargetTitle === cleanGuessTitle || 
+                                (cleanGuessTitle.length >= 4 && cleanTargetTitle.includes(cleanGuessTitle));
+
+                if (isMatch) {
+                    this.finishRound(true, 'correct');
+                } else {
+                    // Rossz tipp esetén vizuális visszajelzés, de tovább tippelhet amíg van ideje
+                    const inputEl = document.getElementById('guess-input');
+                    inputEl.classList.add('border-red-500');
+                    setTimeout(() => inputEl.classList.remove('border-red-500'), 700);
+                    this.showToast("Nem ez az! Próbáld újra, még van időd!", "error");
+                }
+            },
+
+            /**
+             * Kör feladása / kihagyása
+             */
+            skipRound() {
+                if (!this.state.roundActive) return;
+                this.finishRound(false, 'skipped');
+            },
+
+            /**
+             * Kör lezárása és értékelése
+             */
+            finishRound(isCorrect, reason) {
+                this.stopAllAudioAndTimers();
+                this.state.roundActive = false;
+                this.hideToast();
+
+                const target = this.state.tracks[this.state.currentRoundIndex];
+                let earnedPoints = 0;
+
+                if (isCorrect) {
+                    // Pontszámítás: alap 500 pont + gyorsasági bónusz + rövid részlet szorzó
+                    const speedRatio = this.state.guessTimeRemaining / this.settings.guessTimeLimit;
+                    const speedBonus = Math.round(500 * speedRatio);
+                    const difficultyMultiplier = this.settings.clipDuration <= 1 ? 1.5 : (this.settings.clipDuration <= 3 ? 1.25 : 1.0);
+                    earnedPoints = Math.round((500 + speedBonus) * difficultyMultiplier);
+                    this.state.score += earnedPoints;
+                }
+
+                // Előzmények mentése
+                this.state.history.push({
+                    track: target,
+                    isCorrect,
+                    reason,
+                    points: earnedPoints
+                });
+
+                // Fejléc pontszám frissítése
+                document.getElementById('header-score').textContent = this.state.score;
+
+                // Eredmény kártya feltöltése
+                const badgeEl = document.getElementById('result-badge');
+                if (isCorrect) {
+                    badgeEl.className = 'inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-extrabold bg-spotify-green/20 text-spotify-green';
+                    badgeEl.innerHTML = '✅ Eltaláltad!';
+                } else if (reason === 'timeout') {
+                    badgeEl.className = 'inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-extrabold bg-amber-500/20 text-amber-400';
+                    badgeEl.innerHTML = '⏰ Lejárt az idő!';
+                } else {
+                    badgeEl.className = 'inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-extrabold bg-red-500/20 text-red-400';
+                    badgeEl.innerHTML = '❌ Kihagyva';
+                }
+
+                document.getElementById('result-cover').src = target.cover;
+                document.getElementById('result-title').textContent = target.title;
+                document.getElementById('result-artist').textContent = target.artist;
+                document.getElementById('result-points').textContent = `+${earnedPoints} pont`;
+                document.getElementById('result-preview-label').textContent = 'Teljes minta hallgatása';
+
+                const nextBtn = document.getElementById('next-round-btn');
+                if (this.state.currentRoundIndex + 1 >= this.state.tracks.length) {
+                    nextBtn.textContent = 'Végeredmény megtekintése 🏆';
+                } else {
+                    nextBtn.innerHTML = 'Következő dal &rarr;';
+                }
+
+                this.switchView('view-round-result');
+            },
+
+            /**
+             * Teljes 30 mp-es minta lejátszása/megállítása az eredmény képernyőn
+             */
+            toggleFullPreview() {
+                const label = document.getElementById('result-preview-label');
+                if (this.state.isPlayingFullPreview) {
+                    this.audio.pause();
+                    this.state.isPlayingFullPreview = false;
+                    label.textContent = 'Teljes minta hallgatása';
+                } else {
+                    this.audio.currentTime = 0;
+                    this.audio.play();
+                    this.state.isPlayingFullPreview = true;
+                    label.textContent = 'Megállítás ⏸';
+                    this.audio.onended = () => {
+                        this.state.isPlayingFullPreview = false;
+                        label.textContent = 'Teljes minta hallgatása';
+                    };
+                }
+            },
+
+            /**
+             * Tovább a következő körre vagy a végeredményre
+             */
+            nextRound() {
+                this.audio.pause();
+                this.state.isPlayingFullPreview = false;
+                this.state.currentRoundIndex++;
+
+                if (this.state.currentRoundIndex >= this.state.tracks.length) {
+                    this.showSummary();
+                } else {
+                    this.switchView('view-game');
+                    this.startRound();
+                }
+            },
+
+            /**
+             * Végeredmény képernyő megjelenítése
+             */
+            showSummary() {
+                document.getElementById('header-stats').classList.add('hidden');
+                const correctCount = this.state.history.filter(h => h.isCorrect).length;
+
+                document.getElementById('summary-total-score').textContent = this.state.score;
+                document.getElementById('summary-correct-count').textContent = `${correctCount} / ${this.state.tracks.length}`;
+                document.getElementById('summary-clip-len').textContent = `${this.settings.clipDuration.toFixed(1)}s`;
+
+                const listEl = document.getElementById('summary-history-list');
+                listEl.innerHTML = this.state.history.map((item, idx) => `
+                    <div class="flex items-center justify-between p-3 rounded-2xl bg-spotify-base border border-white/5">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <span class="text-xs font-bold text-spotify-textSub w-5">${idx + 1}.</span>
+                            <img src="${item.track.cover}" alt="" class="w-11 h-11 rounded-lg object-cover">
+                            <div class="truncate">
+                                <div class="font-bold text-sm text-white truncate">${this.escapeHtml(item.track.title)}</div>
+                                <div class="text-xs text-spotify-textSub truncate">${this.escapeHtml(item.track.artist)}</div>
+                            </div>
+                        </div>
+                        <div class="ml-3 flex items-center gap-2 shrink-0">
+                            <span class="text-xs font-extrabold ${item.isCorrect ? 'text-spotify-green' : 'text-red-400'}">
+                                ${item.isCorrect ? `+${item.points} pt` : '0 pt'}
+                            </span>
+                            <span class="text-base">${item.isCorrect ? '✅' : '❌'}</span>
+                        </div>
+                    </div>
+                `).join('');
+
+                this.switchView('view-summary');
+            },
+
+            /**
+             * Visszalépés a főmenübe
+             */
+            returnToLobby() {
+                this.stopAllAudioAndTimers();
+                this.state.roundActive = false;
+                document.getElementById('header-stats').classList.add('hidden');
+                this.switchView('view-lobby');
+            },
+
+            /**
+             * Nézetek közötti váltás
+             */
+            switchView(viewId) {
+                ['view-lobby', 'view-game', 'view-round-result', 'view-summary'].forEach(id => {
+                    document.getElementById(id).classList.add('hidden');
+                });
+                document.getElementById(viewId).classList.remove('hidden');
+            },
+
+            /**
+             * Minden audio és időzítő leállítása
+             */
+            stopAllAudioAndTimers() {
+                clearTimeout(this.timers.clipTimeout);
+                clearInterval(this.timers.clipProgressInterval);
+                clearInterval(this.timers.guessInterval);
+                if (this.audio) {
+                    this.audio.pause();
+                }
+                this.state.isPlayingClip = false;
+                this.state.isPlayingFullPreview = false;
+            },
+
+            /**
+             * Értesítő sáv megjelenítése (alert helyett)
+             */
+            showToast(msg, type = 'info') {
+                const box = document.getElementById('toast-box');
+                const text = document.getElementById('toast-message');
+                text.textContent = msg;
+
+                if (type === 'error') {
+                    box.className = 'mb-6 p-4 rounded-xl border border-red-500/30 bg-red-500/10 text-red-300 text-sm font-medium flex items-center justify-between';
+                } else {
+                    box.className = 'mb-6 p-4 rounded-xl border border-spotify-green/30 bg-spotify-green/10 text-spotify-green text-sm font-medium flex items-center justify-between';
+                }
+                box.classList.remove('hidden');
+            },
+
+            hideToast() {
+                document.getElementById('toast-box').classList.add('hidden');
+            },
+
+            /**
+             * Segédfüggvények
+             */
+            normalizeString(str) {
+                return str
+                    .toLowerCase()
+                    .replace(/\(.*?\)|\[.*?\]/g, '') // Zárójeles megjegyzések (pl. feat., Remastered) eltávolítása
+                    .replace(/[^a-z0-9áéíóöőúüű\s]/g, '')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+            },
+
+            shuffleArray(arr) {
+                for (let i = arr.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [arr[i], arr[j]] = [arr[j], arr[i]];
+                }
+            },
+
+            escapeHtml(str) {
+                const div = document.createElement('div');
+                div.textContent = str;
+                return div.innerHTML;
+            }
+        };
+
+        window.onload = () => app.init();
+    </script>
+</body>
+</html>
